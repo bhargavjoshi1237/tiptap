@@ -5,7 +5,7 @@ import {
   getEditorRuntimeOptions,
 } from '@tiptap/core'
 import type { DependencyList, MutableRefObject } from 'react'
-import { useDebugValue, useEffect, useRef, useState } from 'react'
+import { useDebugValue, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSyncExternalStore } from 'use-sync-external-store/shim/index.js'
 
 import { useEditorState } from './useEditorState.js'
@@ -14,6 +14,10 @@ import { useEditorState } from './useEditorState.js'
 const isDev = process.env.NODE_ENV !== 'production'
 const isSSR = typeof window === 'undefined'
 const isNext = isSSR || Boolean(typeof window !== 'undefined' && (window as any).next)
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
+// Long enough for React to commit a delayed first render, such as a Suspense retry
+const FIRST_COMMIT_TIMEOUT = 1000
 
 /**
  * The options for the `useEditor` hook.
@@ -78,13 +82,14 @@ class EditorInstanceManager {
     this.options = options
     this.subscriptions = new Set<() => void>()
     this.setEditor(this.getInitialEditor())
-    this.scheduleDestroy()
+    this.scheduleDestroy(FIRST_COMMIT_TIMEOUT)
 
     this.getEditor = this.getEditor.bind(this)
     this.getServerSnapshot = this.getServerSnapshot.bind(this)
     this.subscribe = this.subscribe.bind(this)
     this.refreshEditorInstance = this.refreshEditorInstance.bind(this)
     this.scheduleDestroy = this.scheduleDestroy.bind(this)
+    this.cancelScheduledDestroy = this.cancelScheduledDestroy.bind(this)
     this.onRender = this.onRender.bind(this)
     this.createEditor = this.createEditor.bind(this)
   }
@@ -246,11 +251,18 @@ class EditorInstanceManager {
   }
 
   /**
+   * Cancel a pending destruction once the component has committed.
+   */
+  cancelScheduledDestroy() {
+    clearTimeout(this.scheduledDestructionTimeout)
+  }
+
+  /**
    * Schedule the destruction of the editor instance.
-   * This will only destroy the editor if it was not mounted on the next tick.
+   * This will only destroy the editor if it was not mounted within `timeout` milliseconds.
    * This is to avoid destroying the editor instance when it's actually still mounted.
    */
-  private scheduleDestroy() {
+  private scheduleDestroy(timeout = 1) {
     const currentInstanceId = this.instanceId
     const currentEditor = this.editor
 
@@ -272,7 +284,7 @@ class EditorInstanceManager {
       }
       // This allows the effect to run again between ticks
       // which may save us from having to re-create the editor
-    }, 1)
+    }, timeout)
   }
 }
 
@@ -314,6 +326,9 @@ export function useEditor(
   )
 
   useDebugValue(editor)
+
+  // Runs inside the commit, so the destroy timer cannot fire before any effect sees the editor
+  useIsomorphicLayoutEffect(instanceManager.cancelScheduledDestroy, [])
 
   // This effect will handle creating/updating the editor instance
   // oxlint-disable-next-line react-hooks/exhaustive-deps
