@@ -160,6 +160,16 @@ export const CodeBlock = Node.create<CodeBlockOptions>({
     ]
   },
 
+  transformPastedHTML(html) {
+    // Editors show a trailing newline as an empty line, so keep it
+    if (/<[^>]+\sdata-pm-slice=/i.test(html)) {
+      return html
+    }
+
+    // Browsers hide the last newline in a `pre`, so drop it
+    return html.replace(/\r?\n((?:<\/[^>]+>)*<\/pre\s*>)/gi, '$1')
+  },
+
   markdownTokenName: 'code',
 
   parseMarkdown: (token, helpers) => {

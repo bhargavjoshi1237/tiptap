@@ -95,3 +95,62 @@ describe('CodeBlock ArrowUp exit', () => {
     expect(editor.getHTML()).toBe(before)
   })
 })
+
+describe('CodeBlock HTML paste', () => {
+  let editor: Editor
+
+  afterEach(() => {
+    editor?.destroy()
+  })
+
+  const pasteHTML = (html: string) => {
+    editor = new Editor({
+      extensions: [Document, Paragraph, Text, CodeBlock],
+    })
+    editor.view.pasteHTML(html)
+
+    return editor.state.doc.firstChild
+  }
+
+  it('drops the trailing newline of a pasted code block', () => {
+    const codeBlock = pasteHTML('<pre><code class="language-js">a\n  b\n</code></pre>')
+
+    expect(codeBlock?.type.name).toBe('codeBlock')
+    expect(codeBlock?.attrs.language).toBe('js')
+    expect(codeBlock?.textContent).toBe('a\n  b')
+  })
+
+  it('drops the trailing newline of a pasted pre without code', () => {
+    expect(pasteHTML('<pre>a\n</pre>')?.textContent).toBe('a')
+  })
+
+  it('drops a trailing CRLF', () => {
+    expect(pasteHTML('<pre><code>a\r\n</code></pre>')?.textContent).toBe('a')
+  })
+
+  it('keeps an empty last line that is visible in the pasted HTML', () => {
+    expect(pasteHTML('<pre><code>a\n\n</code></pre>')?.textContent).toBe('a\n')
+  })
+
+  it('keeps the trailing newline when pasting a code block copied from the editor', () => {
+    editor = new Editor({
+      extensions: [Document, Paragraph, Text, CodeBlock],
+      content: '<pre><code>a\n</code></pre>',
+    })
+    const { dom } = editor.view.serializeForClipboard(editor.state.doc.slice(0))
+
+    editor.commands.clearContent()
+    editor.view.pasteHTML(dom.innerHTML)
+
+    expect(editor.state.doc.firstChild?.textContent).toBe('a\n')
+  })
+
+  it('keeps the trailing newline when content is set from HTML', () => {
+    editor = new Editor({
+      extensions: [Document, Paragraph, Text, CodeBlock],
+      content: '<pre><code>a\n</code></pre>',
+    })
+
+    expect(editor.state.doc.firstChild?.textContent).toBe('a\n')
+  })
+})
